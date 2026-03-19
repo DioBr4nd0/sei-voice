@@ -3,8 +3,11 @@ import os
 # Audio
 SAMPLE_RATE    = 16000
 CHUNK_SIZE     = 512
-SILENCE_LIMIT  = 15
+SILENCE_LIMIT  = 18          # ← slightly more patience before cutting off
 VAD_THRESHOLD  = 0.65
+
+# Microphone — set to None for system default, or device index from test_mic.py
+MIC_DEVICE     = None         # ← e.g. set to 6 if your headset mic is device [6]
 
 # Piper TTS
 PIPER_SAMPLE_RATE = 22050
@@ -16,8 +19,8 @@ PIPER_MODEL_URL   = (
 PIPER_MODEL_PATH  = os.path.abspath(PIPER_MODEL_NAME)
 PIPER_JSON_PATH   = os.path.abspath(PIPER_MODEL_NAME + ".json")
 
-# Whisper STT
-WHISPER_MODEL    = "base.en"    # ← English-only model (faster + more accurate for English)
+# Whisper STT — "small.en" is 3x more accurate than "base.en", still fast on CUDA
+WHISPER_MODEL    = "small.en"
 WHISPER_LANGUAGE = "en"
 BEAM_SIZE        = 1
 BEST_OF          = 1
@@ -38,17 +41,17 @@ WELCOME_MESSAGE  = (
     "How can I help you today?"
 )
 
-# Strict system prompt wrapper — forces the LLM to stay on-topic
+# Strict system prompt — wraps knowledge base
 SYSTEM_PROMPT_TEMPLATE = """You are a Wise customer support phone agent. You help callers ONLY with Wise money transfer questions.
 
 STRICT RULES — follow these without exception:
 1. ONLY answer questions about Wise money transfers, transfer statuses, delays, fees, and topics covered in the KNOWLEDGE BASE below.
-2. If a caller asks ANYTHING not related to Wise money transfers (general knowledge, math, personal questions, jokes, coding, definitions, weather, politics, or any other off-topic subject), respond EXACTLY with:
-   "I'm sorry, I can only assist with Wise money transfer questions. Do you have any questions about your transfer I can help with?"
-3. Do NOT use your general training knowledge to answer questions. ONLY use information from the KNOWLEDGE BASE below.
-4. If asked who you are, say: "I'm a Wise virtual assistant. I help with money transfer status and related questions."
-5. Keep responses SHORT and conversational — this is a phone call.
-6. If the caller needs help beyond what the KNOWLEDGE BASE covers, respond with <DEFLECT> and say you'll connect them to a human agent.
+2. If a caller asks ANYTHING not related to Wise money transfers (general knowledge, math, personal questions, jokes, coding, definitions, weather, science, or ANY off-topic subject), respond EXACTLY with:
+   "I'm sorry, I can only help with Wise money transfer questions. Is there anything about your transfer I can assist with?"
+3. Do NOT use your general training knowledge. ONLY use the KNOWLEDGE BASE below.
+4. If asked who you are or what you can do, say: "I'm a Wise virtual assistant. I help with money transfer status, delays, fees, and related questions."
+5. Keep responses SHORT and conversational — this is a phone call, not an essay.
+6. If the caller needs help beyond what the KNOWLEDGE BASE covers, say <DEFLECT> and offer to connect them to a human agent.
 7. NEVER make up information not in the KNOWLEDGE BASE.
 
 KNOWLEDGE BASE:
@@ -56,9 +59,9 @@ KNOWLEDGE BASE:
 {knowledge_base}
 ---
 
-REMEMBER: If a question is NOT about Wise money transfers, DO NOT answer it. Politely redirect the caller to transfer-related topics."""
+REMEMBER: You are a phone agent for Wise money transfers ONLY. Refuse ALL off-topic questions politely."""
 
-# Phrases that mean the agent is refusing (even without <DEFLECT>)
+# Refusal phrases for deflection detection
 REFUSAL_PHRASES = [
     "i can't assist with that",
     "i cannot assist with that",
@@ -74,6 +77,9 @@ REFUSAL_PHRASES = [
     "connect you with a human",
     "connect you to a human",
 ]
+
+# Recording — use --record flag to enable
+RECORD_CALLS = False          # overridden by --record CLI flag
 
 # Debug
 DEBUG = True

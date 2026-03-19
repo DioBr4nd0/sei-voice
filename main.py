@@ -1,15 +1,16 @@
 import os
+import sys
 import time
 import queue
 import signal
 import threading
 import traceback
+import re
 import numpy as np
 import sounddevice as sd
 import torch
 import warnings
 import urllib.request
-import sys
 import shutil
 from llama_cpp import Llama
 from huggingface_hub import hf_hub_download
@@ -20,6 +21,7 @@ from state import (
     set_interrupt, get_interrupt,
     set_agent_speaking, get_agent_speaking,
     set_shutdown, get_shutdown,
+    set_recorder, get_recorder,
     reset_state,
 )
 from tts_engine import PersistentPiper
@@ -32,14 +34,11 @@ warnings.filterwarnings("ignore")
 # HELPERS
 # ─────────────────────────────────────────────
 def is_refusal(text: str) -> bool:
-    """Check if LLM response is a refusal (even without <DEFLECT> tag)."""
     lower = text.lower()
     return any(phrase in lower for phrase in config.REFUSAL_PHRASES)
 
-import re
 
 def clean_for_tts(text: str) -> str:
-    """Strip markdown/special chars that TTS would pronounce."""
     text = text.replace("<DEFLECT>", "")
     text = re.sub(r'\*{1,3}(.+?)\*{1,3}', r'\1', text)
     text = re.sub(r'#{1,6}\s*', '', text)
@@ -49,6 +48,7 @@ def clean_for_tts(text: str) -> str:
     text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text
+
 
 def download_piper_model():
     if not os.path.exists(config.PIPER_MODEL_PATH):
@@ -66,7 +66,6 @@ def download_piper_model():
 
 
 def load_knowledge():
-    """Load knowledge base and wrap it in the strict system prompt."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge_base.txt")
     try:
         with open(path, "r") as f:
@@ -76,7 +75,6 @@ def load_knowledge():
         print(f"[✗] knowledge_base.txt not found at {path}")
         sys.exit(1)
 
-    # Wrap knowledge base in strict system prompt
     system_prompt = config.SYSTEM_PROMPT_TEMPLATE.format(knowledge_base=kb_content)
     if config.DEBUG:
         print(f"[✓ System prompt built ({len(system_prompt)} chars)]")
@@ -136,8 +134,13 @@ def tts_worker(piper_tts: PersistentPiper):
                     if config.DEBUG:
                         print(f"\n  [TTS playback stopped at {i}/{len(audio_f32)}]")
                     break
-                chunk = audio_f32[i:i + chunk_size].copy()
+                chunk = audio_f32[i : i + chunk_size].copy()
                 out_stream.write(chunk.reshape(-1, 1))
+
+                # ── Record agent audio ──
+                rec = get_recorder()
+                if rec:
+                    rec.write(chunk, source_sr=config.PIPER_SAMPLE_RATE)
 
         except Exception as e:
             print(f"\n[TTS Error: {e}]")
@@ -168,7 +171,7 @@ def tts_worker(piper_tts: PersistentPiper):
 
 
 # ─────────────────────────────────────────────
-# LOAD ALL MODELS
+# LOAD MODELS
 # ─────────────────────────────────────────────
 def load_models():
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -217,6 +220,11 @@ def graceful_shutdown(piper_tts, tts_thread):
         if tts_thread.is_alive():
             print("[⚠ TTS thread didn't stop in time]")
 
+    # Save recording if active
+    rec = get_recorder()
+    if rec:
+        rec.save()
+
     print("[✓ Shutdown complete]")
 
 
@@ -249,29 +257,59 @@ def handle_deflection(piper_tts, tts_thread):
 # MAIN
 # ─────────────────────────────────────────────
 def main():
+    # ── Parse CLI flags ──
+    record_mode = "--record" in sys.argv
+
+    # ── Init ──
     piper_bin     = download_piper_model()
     system_prompt = load_knowledge()
     stt, vad_model, llm = load_models()
     piper_tts     = PersistentPiper(piper_bin, config.PIPER_MODEL_PATH)
 
+    # ── Recording ──
+    if record_mode:
+        from recorder import CallRecorder
+        timestamp = time.strftime("%Y%m%d_%H%M%S")
+        rec = CallRecorder(
+            filename=f"demo_{timestamp}.wav",
+            sample_rate=config.SAMPLE_RATE,
+        )
+        set_recorder(rec)
+
+    # ── Show mic info ──
+    if config.MIC_DEVICE is not None:
+        dev_info = sd.query_devices(config.MIC_DEVICE)
+        print(f"[🎤 Using mic: [{config.MIC_DEVICE}] {dev_info['name']}]")
+    else:
+        dev_info = sd.query_devices(sd.default.device[0])
+        print(f"[🎤 Using default mic: [{sd.default.device[0]}] {dev_info['name']}]")
+
+    # Warm up TTS
     print("[Warming up TTS...]")
     piper_tts.synthesize("Warmup.")
     piper_tts.synthesize("Ready.")
     print("[✓ TTS warmed up]")
 
+    # Start TTS thread
     tts_thread = threading.Thread(target=tts_worker, args=(piper_tts,), daemon=True)
     tts_thread.start()
 
+    # Signal handler
     def signal_handler(sig, frame):
         graceful_shutdown(piper_tts, tts_thread)
         sys.exit(0)
-
     signal.signal(signal.SIGINT, signal_handler)
 
+    # Mic callback
     def audio_cb(indata, frames, t, status):
         if not get_shutdown():
             audio_queue.put(indata.copy())
+            # Record mic audio in real-time
+            rec = get_recorder()
+            if rec:
+                rec.write(indata.copy().flatten())
 
+    # Chat state
     chat_history    = [{"role": "system", "content": system_prompt}]
     speech_buffer   = []
     is_speaking     = False
@@ -279,6 +317,8 @@ def main():
 
     print("\n" + "=" * 55)
     print(f"  🎙️  {config.AGENT_NAME} — READY")
+    if record_mode:
+        print(f"  🔴 RECORDING MODE")
     print("=" * 55 + "\n")
 
     with sd.InputStream(
@@ -287,6 +327,7 @@ def main():
         dtype="float32",
         blocksize=config.CHUNK_SIZE,
         callback=audio_cb,
+        device=config.MIC_DEVICE,
     ):
         time.sleep(0.3)
         tts_queue.put(config.WELCOME_MESSAGE)
@@ -302,6 +343,7 @@ def main():
                 audio_tensor = torch.from_numpy(chunk.flatten())
                 speech_prob  = vad_model(audio_tensor, config.SAMPLE_RATE).item()
 
+                # ──── BARGE-IN ────
                 if speech_prob > config.VAD_THRESHOLD:
                     if get_agent_speaking() and not get_interrupt():
                         print("\n[🛑 INTERRUPTED!]")
@@ -332,11 +374,9 @@ def main():
                                 print("  [main] clearing interrupt flag")
                             set_interrupt(False)
 
-                        stale = 0
                         while not audio_queue.empty():
                             try:
                                 audio_queue.get_nowait()
-                                stale += 1
                             except queue.Empty:
                                 break
 

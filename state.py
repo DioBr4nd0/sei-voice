@@ -6,10 +6,12 @@ agent_speaking  = False
 shutdown_flag   = False
 tts_queue       = queue.Queue()
 audio_queue     = queue.Queue()
+recorder        = None          # CallRecorder instance (or None)
 
 interrupt_lock  = threading.Lock()
 speaking_lock   = threading.Lock()
 shutdown_lock   = threading.Lock()
+recorder_lock   = threading.Lock()
 
 
 def set_interrupt(flag: bool):
@@ -38,6 +40,15 @@ def set_shutdown(flag: bool):
 def get_shutdown() -> bool:
     with shutdown_lock:
         return shutdown_flag
+
+def set_recorder(rec):
+    global recorder
+    with recorder_lock:
+        recorder = rec
+
+def get_recorder():
+    with recorder_lock:
+        return recorder
 
 def reset_state():
     """Clean up after interruption."""
