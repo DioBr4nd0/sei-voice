@@ -13,6 +13,7 @@ class STTEngine:
             device=device,
             compute_type=compute_type,
         )
+        print("[✓ STT loaded]")
 
     def transcribe(self, audio: np.ndarray) -> str:
         audio_duration = len(audio) / config.SAMPLE_RATE
@@ -21,12 +22,14 @@ class STTEngine:
         try:
             segments, info = self.model.transcribe(
                 audio,
-                language=config.WHISPER_LANGUAGE,   # ← Force English
+                language=config.WHISPER_LANGUAGE,
                 beam_size=config.BEAM_SIZE,
                 best_of=config.BEST_OF,
                 temperature=config.TEMPERATURE_STT,
-                vad_filter=True,
-                no_speech_threshold=0.6,            # ← Skip chunks that are likely not speech
+                condition_on_previous_text=False,   # ← prevents hallucination buildup
+                vad_filter=False,                    # ← we already have external VAD, skip redundant internal VAD
+                no_speech_threshold=0.6,
+                without_timestamps=True,             # ← skip timestamp computation for speed
             )
             text = "".join(s.text for s in segments).strip()
         except Exception as e:

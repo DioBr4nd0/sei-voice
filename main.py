@@ -36,6 +36,19 @@ def is_refusal(text: str) -> bool:
     lower = text.lower()
     return any(phrase in lower for phrase in config.REFUSAL_PHRASES)
 
+import re
+
+def clean_for_tts(text: str) -> str:
+    """Strip markdown/special chars that TTS would pronounce."""
+    text = text.replace("<DEFLECT>", "")
+    text = re.sub(r'\*{1,3}(.+?)\*{1,3}', r'\1', text)
+    text = re.sub(r'#{1,6}\s*', '', text)
+    text = re.sub(r'^\s*[-*•]\s+', '', text, flags=re.MULTILINE)
+    text = re.sub(r'^\s*\d+\.\s+', '', text, flags=re.MULTILINE)
+    text = text.replace('`', '')
+    text = re.sub(r'\[([^\]]+)\]\([^)]+\)', r'\1', text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text
 
 def download_piper_model():
     if not os.path.exists(config.PIPER_MODEL_PATH):
@@ -53,15 +66,21 @@ def download_piper_model():
 
 
 def load_knowledge():
+    """Load knowledge base and wrap it in the strict system prompt."""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge_base.txt")
     try:
         with open(path, "r") as f:
-            content = f.read().strip()
-            print(f"[✓ Knowledge base loaded ({len(content)} chars)]")
-            return content
+            kb_content = f.read().strip()
+            print(f"[✓ Knowledge base loaded ({len(kb_content)} chars)]")
     except FileNotFoundError:
         print(f"[✗] knowledge_base.txt not found at {path}")
         sys.exit(1)
+
+    # Wrap knowledge base in strict system prompt
+    system_prompt = config.SYSTEM_PROMPT_TEMPLATE.format(knowledge_base=kb_content)
+    if config.DEBUG:
+        print(f"[✓ System prompt built ({len(system_prompt)} chars)]")
+    return system_prompt
 
 
 # ─────────────────────────────────────────────
@@ -139,7 +158,6 @@ def tts_worker(piper_tts: PersistentPiper):
 
         set_agent_speaking(False)
 
-    # ── Cleanup ──
     try:
         out_stream.stop()
         out_stream.close()
@@ -185,18 +203,15 @@ def load_models():
 # GRACEFUL SHUTDOWN
 # ─────────────────────────────────────────────
 def graceful_shutdown(piper_tts, tts_thread):
-    """Clean shutdown without segfaults."""
     print("\n[Shutting down gracefully...]")
     set_shutdown(True)
     set_interrupt(True)
 
-    # Signal TTS thread to stop
     try:
         tts_queue.put_nowait("<SHUTDOWN>")
     except queue.Full:
         pass
 
-    # Wait for TTS thread
     if tts_thread and tts_thread.is_alive():
         tts_thread.join(timeout=3)
         if tts_thread.is_alive():
@@ -209,27 +224,23 @@ def graceful_shutdown(piper_tts, tts_thread):
 # DEFLECTION HANDLER
 # ─────────────────────────────────────────────
 def handle_deflection(piper_tts, tts_thread):
-    """Handle call transfer to human."""
     print("\n[📞 Transferring to Human Agent...]")
 
-    # Wait for current speech to finish
     wait_start = time.time()
     while get_agent_speaking():
         time.sleep(0.05)
         if time.time() - wait_start > 10:
             break
 
-    # Say goodbye
     tts_queue.put("Let me connect you with a human agent now. Please hold.")
 
-    # Wait for goodbye to finish
     wait_start = time.time()
     while get_agent_speaking() or not tts_queue.empty():
         time.sleep(0.05)
         if time.time() - wait_start > 15:
             break
 
-    time.sleep(1)  # Small pause after goodbye
+    time.sleep(1)
     graceful_shutdown(piper_tts, tts_thread)
     sys.exit(0)
 
@@ -238,35 +249,29 @@ def handle_deflection(piper_tts, tts_thread):
 # MAIN
 # ─────────────────────────────────────────────
 def main():
-    # ── Init ──
     piper_bin     = download_piper_model()
     system_prompt = load_knowledge()
     stt, vad_model, llm = load_models()
     piper_tts     = PersistentPiper(piper_bin, config.PIPER_MODEL_PATH)
 
-    # Warm up TTS
     print("[Warming up TTS...]")
     piper_tts.synthesize("Warmup.")
     piper_tts.synthesize("Ready.")
     print("[✓ TTS warmed up]")
 
-    # Start TTS thread
     tts_thread = threading.Thread(target=tts_worker, args=(piper_tts,), daemon=True)
     tts_thread.start()
 
-    # ── Signal handler for Ctrl+C ──
     def signal_handler(sig, frame):
         graceful_shutdown(piper_tts, tts_thread)
         sys.exit(0)
 
     signal.signal(signal.SIGINT, signal_handler)
 
-    # Mic callback
     def audio_cb(indata, frames, t, status):
         if not get_shutdown():
             audio_queue.put(indata.copy())
 
-    # Chat state
     chat_history    = [{"role": "system", "content": system_prompt}]
     speech_buffer   = []
     is_speaking     = False
@@ -283,8 +288,7 @@ def main():
         blocksize=config.CHUNK_SIZE,
         callback=audio_cb,
     ):
-        # ── Play welcome message ──
-        time.sleep(0.3)  # Let audio stream initialize
+        time.sleep(0.3)
         tts_queue.put(config.WELCOME_MESSAGE)
         print(f"\033[92mAgent:\033[0m {config.WELCOME_MESSAGE}\n")
 
@@ -298,7 +302,6 @@ def main():
                 audio_tensor = torch.from_numpy(chunk.flatten())
                 speech_prob  = vad_model(audio_tensor, config.SAMPLE_RATE).item()
 
-                # ──── BARGE-IN ────
                 if speech_prob > config.VAD_THRESHOLD:
                     if get_agent_speaking() and not get_interrupt():
                         print("\n[🛑 INTERRUPTED!]")
@@ -316,7 +319,6 @@ def main():
                     if silence_counter > config.SILENCE_LIMIT:
                         is_speaking = False
 
-                        # Wait for TTS to stop
                         wait_start = time.time()
                         while get_agent_speaking():
                             time.sleep(0.01)
@@ -325,13 +327,11 @@ def main():
                                 reset_state()
                                 break
 
-                        # Clear interrupt flag
                         if get_interrupt():
                             if config.DEBUG:
                                 print("  [main] clearing interrupt flag")
                             set_interrupt(False)
 
-                        # Drain stale audio
                         stale = 0
                         while not audio_queue.empty():
                             try:
@@ -350,7 +350,6 @@ def main():
                                 print("  [main] empty transcription, skipping")
                             continue
 
-                        # Filter out common Whisper hallucinations on silence
                         hallucination_phrases = [
                             "thank you", "thanks for watching",
                             "subscribe", "bye", "you",
@@ -395,17 +394,14 @@ def main():
                                 delta = tok["choices"][0].get("delta", {})
                                 if "content" in delta:
                                     txt = delta["content"]
-                                    # Don't print <DEFLECT> tag
                                     display = txt.replace("<DEFLECT>", "")
                                     print(display, end="", flush=True)
 
                                     sentence_buffer += txt
                                     full_response   += txt
 
-                                    if any(p in txt for p in [".", "?", "!", "\n"]):
-                                        clean = sentence_buffer.replace(
-                                            "<DEFLECT>", ""
-                                        ).strip()
+                                    if any(p in txt for p in [".", "*", "?", "!", "\n"]):
+                                        clean = clean_for_tts(sentence_buffer)
                                         if clean:
                                             tts_queue.put(clean)
                                         sentence_buffer = ""
@@ -415,9 +411,8 @@ def main():
                             traceback.print_exc()
                             was_interrupted = True
 
-                        # Flush remaining
                         if sentence_buffer.strip() and not was_interrupted:
-                            clean = sentence_buffer.replace("<DEFLECT>", "").strip()
+                            clean = clean_for_tts(sentence_buffer)
                             if clean:
                                 tts_queue.put(clean)
 
