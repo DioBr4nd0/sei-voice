@@ -1,0 +1,8 @@
+numpy
+sounddevice
+huggingface_hub
+torch
+faster-whisper
+llama-cpp-python
+torchaudio
+piper-tts

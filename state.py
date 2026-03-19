@@ -1,26 +1,59 @@
 import queue
+import threading
 
-class AgentState:
-    def __init__(self):
-        self.interrupt_flag = False
-        self.agent_speaking = False
-        self.tts_queue = queue.Queue()
-        self.audio_queue = queue.Queue()
-        
-    def clear_tts_queue(self):
-        while not self.tts_queue.empty():
-            try:
-                self.tts_queue.get_nowait()
-            except queue.Empty:
-                break
+interrupt_flag  = False
+agent_speaking  = False
+shutdown_flag   = False
+tts_queue       = queue.Queue()
+audio_queue     = queue.Queue()
 
-    def drain_audio_queue(self):
-        """Prevents processing old mic audio while the AI was thinking."""
-        drained = 0
-        while not self.audio_queue.empty():
-            try:
-                self.audio_queue.get_nowait()
-                drained += 1
-            except queue.Empty:
-                break
-        return drained
+interrupt_lock  = threading.Lock()
+speaking_lock   = threading.Lock()
+shutdown_lock   = threading.Lock()
+
+
+def set_interrupt(flag: bool):
+    global interrupt_flag
+    with interrupt_lock:
+        interrupt_flag = flag
+
+def get_interrupt() -> bool:
+    with interrupt_lock:
+        return interrupt_flag
+
+def set_agent_speaking(flag: bool):
+    global agent_speaking
+    with speaking_lock:
+        agent_speaking = flag
+
+def get_agent_speaking() -> bool:
+    with speaking_lock:
+        return agent_speaking
+
+def set_shutdown(flag: bool):
+    global shutdown_flag
+    with shutdown_lock:
+        shutdown_flag = flag
+
+def get_shutdown() -> bool:
+    with shutdown_lock:
+        return shutdown_flag
+
+def reset_state():
+    """Clean up after interruption."""
+    set_interrupt(False)
+    set_agent_speaking(False)
+    drained = 0
+    while not tts_queue.empty():
+        try:
+            tts_queue.get_nowait()
+            drained += 1
+        except queue.Empty:
+            break
+    while not audio_queue.empty():
+        try:
+            audio_queue.get_nowait()
+        except queue.Empty:
+            break
+    if drained > 0:
+        print(f"  [state] drained {drained} TTS items")

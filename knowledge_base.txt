@@ -1,30 +1,32 @@
 # WISE KNOWLEDGE BASE: "WHERE IS MY MONEY?"
 
-## 1. HOW TO TRACK A TRANSFER
+ 1. HOW TO TRACK A TRANSFER
 - The easiest way to check a transfer's status or estimated arrival is the tracker.
 - Steps: Log in to the Wise account -> Go to 'Home' for the activity list -> Click the specific transfer.
 
-## 2. TRANSFER STATUS MEANINGS
+ 2. TRANSFER STATUS MEANINGS
 - "Your money's being processed": Wise is waiting to receive the money from the sender's bank. (If stuck here for more than 2 working days, the sender must check with their bank).
 - "Money received": Wise has the money and is converting it. Security checks usually happen here.
 - "Transfer Sent" / "Complete": The money has left Wise and is with the recipient's bank.
 
-## 3. TRANSFER MARKED "COMPLETE" BUT NOT RECEIVED
+ 3. TRANSFER MARKED "COMPLETE" BUT NOT RECEIVED
 If the tracker says "Complete" but the recipient doesn't have the money:
 - Bank Processing Time: The recipient's bank can take up to 1 additional working day to process and release the funds. The recipient should give their bank a "transfer receipt" to speed this up.
 - Unrecognized Sender Name: The transfer will appear on the recipient's bank statement as coming from "Wise" or a local banking partner, NOT the sender's personal name.
 - Currency Conversion: If the recipient's account is in a different currency, their bank might convert it again, resulting in a different final amount.
 
-## 4. COMMON CAUSES FOR DELAYS
+4. COMMON CAUSES FOR DELAYS
 - Verification needed: Wise may need extra info for regulations. The sender should check their email inbox.
 - Wrong Details: Minor name typos (Jon vs John) are usually fine, EXCEPT for JPY transfers. Wrong account numbers will cause delays or the money will be returned to Wise.
 - Weekends & Holidays: Banks do not process transfers on weekends or public holidays. Transfers due on a Friday may not arrive until the next working day.
 
-## 5. REFERENCE NUMBERS
+5. REFERENCE NUMBERS
 - Transfer Number: Given for every transfer. Used by the sender when contacting Wise support.
 - Banking Partner Reference Number: Used to send money through local partners. The sender should give this to the recipient. The recipient gives this to their bank to track a completed transfer. (Note: In India, this is called a UTR or Unique Transaction Reference).
 
-## 6. PROOF OF PAYMENT
+6. PROOF OF PAYMENT
 - What it is: A PDF bank statement or online banking screenshot showing money was sent to Wise.
 - Why it is needed: Requested if the money hasn't reached Wise in the expected timeframe, or to verify the account name.
 - Requirements: Must clearly show Sender's full name and account number, Sender's bank name, Wise Ltd and Wise's account number, Date, Amount, Currency, and the Reference added to the payment.
+
+Keep answers to 2 sentences maximum. Speak naturally like on a phone call. Never use bullet points, numbered lists, or any formatting.
