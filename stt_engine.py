@@ -16,28 +16,21 @@ class STTEngine:
         print("[✓ STT loaded]")
 
     def preprocess(self, audio: np.ndarray) -> np.ndarray:
-        """Clean up mic audio before transcription."""
         audio = audio.astype(np.float32)
-
-        # 1. Remove DC offset
         audio = audio - np.mean(audio)
 
-        # 2. Check if there's any signal
         peak = np.max(np.abs(audio))
         if peak < 0.005:
-            return audio  # essentially silence, don't amplify noise
+            return audio
 
-        # 3. Normalize to use full dynamic range
         audio = audio / peak * 0.95
 
-        # 4. Simple noise gate — reduce (don't zero) very quiet parts
         noise_floor = np.percentile(np.abs(audio), 15)
         gate = noise_floor * 3
         quiet_mask = np.abs(audio) < gate
         audio[quiet_mask] *= 0.1
 
-        # 5. Pad with 80ms silence on each side (prevents word clipping at boundaries)
-        pad = int(0.08 * config.SAMPLE_RATE)
+        pad = int(0.03 * config.SAMPLE_RATE)
         audio = np.pad(audio, (pad, pad), mode="constant")
 
         return audio
@@ -45,14 +38,14 @@ class STTEngine:
     def transcribe(self, audio: np.ndarray) -> str:
         audio_duration = len(audio) / config.SAMPLE_RATE
 
-        # Skip very short audio (< 0.3s is almost certainly not real speech)
         if audio_duration < 0.3:
             if config.DEBUG:
                 print(f"  [STT] skipping too-short audio ({audio_duration:.2f}s)")
             return ""
 
-        # Preprocess
+        t_pre = time.time()
         audio = self.preprocess(audio)
+        preprocess_ms = (time.time() - t_pre) * 1000
 
         t0 = time.time()
         try:
@@ -62,10 +55,10 @@ class STTEngine:
                 beam_size=config.BEAM_SIZE,
                 best_of=config.BEST_OF,
                 temperature=config.TEMPERATURE_STT,
-                condition_on_previous_text=False,  # prevents hallucination buildup
-                vad_filter=False,                  # we already have external Silero VAD
+                condition_on_previous_text=False,
+                vad_filter=False,
                 no_speech_threshold=0.6,
-                without_timestamps=True,           # skip timestamp math → faster
+                without_timestamps=True,
             )
             text = "".join(s.text for s in segments).strip()
         except Exception as e:
@@ -75,5 +68,12 @@ class STTEngine:
         elapsed = time.time() - t0
         if config.DEBUG:
             preview = text[:80] + ("..." if len(text) > 80 else "")
-            print(f"  [STT {elapsed:.2f}s for {audio_duration:.1f}s audio → '{preview}']")
+            rtf = elapsed / audio_duration if audio_duration > 0 else 0
+            print(
+                f"  [STT preprocess:{preprocess_ms:.0f}ms | "
+                f"inference:{elapsed:.2f}s | "
+                f"audio:{audio_duration:.1f}s | "
+                f"RTF:{rtf:.2f}x | "
+                f"→ '{preview}']"
+            )
         return text

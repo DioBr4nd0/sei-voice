@@ -1,38 +1,34 @@
 import os
 
-# Audio
+# ─── Audio ───
 SAMPLE_RATE    = 16000
 CHUNK_SIZE     = 512
-SILENCE_LIMIT  = 18          # ← slightly more patience before cutting off
+SILENCE_LIMIT  = 14  
 VAD_THRESHOLD  = 0.65
 
-# Microphone — set to None for system default, or device index from test_mic.py
-MIC_DEVICE     = None         # ← e.g. set to 6 if your headset mic is device [6]
+# Microphone — None = system default, or device index from test_mic.py
+MIC_DEVICE     = None
 
-# Piper TTS
-PIPER_SAMPLE_RATE = 22050
-PIPER_MODEL_NAME  = "en_US-lessac-medium.onnx"
-PIPER_MODEL_URL   = (
-    "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
-    "en/en_US/lessac/medium/en_US-lessac-medium.onnx"
-)
-PIPER_MODEL_PATH  = os.path.abspath(PIPER_MODEL_NAME)
-PIPER_JSON_PATH   = os.path.abspath(PIPER_MODEL_NAME + ".json")
+# ─── TTS (Kokoro) ───
+TTS_SAMPLE_RATE = 24000         # Kokoro outputs 24kHz
+TTS_USE_CUDA    = True
+KOKORO_VOICE    = "af_heart"    # af_heart, af_bella, af_sarah, am_adam, am_michael
+KOKORO_SPEED    = 1.1           # Slight speedup for phone agent feel
 
-# Whisper STT — "small.en" is 3x more accurate than "base.en", still fast on CUDA
+# ─── Whisper STT ───
 WHISPER_MODEL    = "small.en"
 WHISPER_LANGUAGE = "en"
 BEAM_SIZE        = 1
 BEST_OF          = 1
 TEMPERATURE_STT  = 0.0
 
-# LLM
+# ─── LLM ───
 LLM_REPO_ID      = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
-LLM_FILENAME     = "qwen2.5-1.5b-instruct-q8_0.gguf"
+LLM_FILENAME     = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
 LLM_MAX_TOKENS   = 150
 LLM_TEMPERATURE  = 0.1
 
-# Agent
+# ─── Agent ───
 AGENT_NAME       = "Wise Voice Agent"
 WELCOME_MESSAGE  = (
     "Thank you for calling Wise. "
@@ -41,7 +37,6 @@ WELCOME_MESSAGE  = (
     "How can I help you today?"
 )
 
-# Strict system prompt — wraps knowledge base
 SYSTEM_PROMPT_TEMPLATE = """You are a Wise customer support phone agent. You help callers ONLY with Wise money transfer questions.
 
 STRICT RULES — follow these without exception:
@@ -61,7 +56,6 @@ KNOWLEDGE BASE:
 
 REMEMBER: You are a phone agent for Wise money transfers ONLY. Refuse ALL off-topic questions politely."""
 
-# Refusal phrases for deflection detection
 REFUSAL_PHRASES = [
     "i can't assist with that",
     "i cannot assist with that",
@@ -78,8 +72,37 @@ REFUSAL_PHRASES = [
     "connect you to a human",
 ]
 
-# Recording — use --record flag to enable
-RECORD_CALLS = False          # overridden by --record CLI flag
+WISE_KEYWORDS = [
+    "wise", "transfer", "money", "send", "sent", "sending", "payment", "pay", "paid",
+    "fee", "fees", "cost", "charge", "track", "tracking", "tracker", "status",
+    "delay", "delayed", "slow", "late", "recipient", "receiver", "bank",
+    "complete", "completed", "pending", "processing", "cancelled", "cancel",
+    "reference", "number", "proof", "statement", "screenshot",
+    "verify", "verification", "identity", "id", "document",
+    "currency", "exchange", "rate", "convert", "conversion",
+    "account", "balance", "limit",
+    "refund", "return", "returned",
+    "utr", "swift", "iban",
+    "how long", "when will", "where is", "where's",
+    "arrived", "arrive", "received", "receive",
+]
 
-# Debug
+ALLOW_PHRASES = [
+    "hello", "hi", "hey", "good morning", "good afternoon", "good evening",
+    "thanks", "thank you", "okay", "ok", "bye", "goodbye", "good bye",
+    "yes", "no", "sure", "alright", "got it", "understood",
+    "that's all", "nothing else", "no more", "no question",
+    "your name", "who are you", "what can you do", "what do you do",
+    "help me", "can you help", "help",
+]
+
+OFF_TOPIC_RESPONSE = (
+    "I'm sorry, that question is outside what I can help with. "
+    "I can only assist with Wise money transfer questions. "
+    "Let me connect you with a human agent who may be able to help."
+)
+RECORD_CALLS = False
 DEBUG = True
+
+FIRST_CHUNK_MIN_WORDS   = 3    # Was 5 — too high, missed short clauses
+FIRST_CHUNK_FORCE_WORDS = 8    # Was 10 — force split sooner
