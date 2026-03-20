@@ -14,13 +14,10 @@ except ImportError:
     KOKORO_AVAILABLE = False
 
 
-class GPUPiperTTS:
-    """
-    Kokoro-82M TTS on CUDA GPU.
-    Name kept for backward compat with main.py imports.
-    """
+class TTSEngine:
+    """Kokoro-82M text-to-speech engine with GPU support."""
 
-    def __init__(self, model_path: str = None, config_path: str = None, use_cuda: bool = True):
+    def __init__(self, use_cuda: bool = True):
         if not KOKORO_AVAILABLE:
             raise RuntimeError(
                 "kokoro not found. Install:\n"
@@ -28,7 +25,6 @@ class GPUPiperTTS:
                 "  sudo apt-get install espeak-ng"
             )
 
-        # ── Determine device ──
         if use_cuda and TORCH_AVAILABLE and torch.cuda.is_available():
             self.device = "cuda"
         else:
@@ -36,41 +32,29 @@ class GPUPiperTTS:
             if use_cuda:
                 print("[⚠ CUDA not available, falling back to CPU]")
 
-        # ── Load pipeline ──
         self.pipeline = KPipeline(lang_code='a', device=self.device)
+        self.sample_rate = config.TTS_SAMPLE_RATE
+        self.voice = config.KOKORO_VOICE
+        self.speed = config.KOKORO_SPEED
 
-        self.sample_rate = 24000
-        self.voice = getattr(config, 'KOKORO_VOICE', 'af_heart')
-        self.speed = getattr(config, 'KOKORO_SPEED', 1.0)
-
-        # ── Verify GPU usage ──
         if self.device == "cuda":
             self._verify_gpu()
 
-        print(f"[✓ Kokoro TTS loaded — {self.device.upper()} | {self.sample_rate} Hz | voice: {self.voice} | speed: {self.speed}x]")
+        print(f"[✓ Kokoro TTS loaded — {self.device.upper()} | "
+              f"{self.sample_rate} Hz | voice: {self.voice} | speed: {self.speed}x]")
 
     def _verify_gpu(self):
-        """Confirm model tensors are actually on CUDA."""
+        """Confirm model tensors are on CUDA."""
         if not TORCH_AVAILABLE:
             return
-
-        gpu_confirmed = False
-        # Check model parameters
         model = getattr(self.pipeline, 'model', None)
         if model is not None and hasattr(model, 'parameters'):
             for p in model.parameters():
                 if p.device.type == 'cuda':
-                    gpu_confirmed = True
-                    break
-                else:
-                    print(f"[⚠ Model tensor on {p.device}, NOT cuda!]")
-                    break
-
-        if gpu_confirmed:
-            vram_mb = torch.cuda.memory_allocated() / 1024 / 1024
-            print(f"[✓ GPU verified — model on CUDA | VRAM: {vram_mb:.0f} MB]")
-        else:
-            print("[⚠ Could not verify GPU placement — model may be on CPU]")
+                    vram_mb = torch.cuda.memory_allocated() / 1024 / 1024
+                    print(f"[✓ GPU verified — VRAM: {vram_mb:.0f} MB]")
+                    return
+        print("[⚠ Could not verify GPU placement]")
 
     def synthesize(self, text: str) -> bytes:
         """Text → raw int16 PCM bytes."""
@@ -79,23 +63,19 @@ class GPUPiperTTS:
             return b""
 
         try:
-            audio_chunks = []
+            chunks = []
             for _, _, audio_np in self.pipeline(text, voice=self.voice, speed=self.speed):
                 if audio_np is not None and len(audio_np) > 0:
-                    audio_chunks.append(audio_np)
+                    chunks.append(audio_np)
 
-            if not audio_chunks:
+            if not chunks:
                 return b""
 
-            full_audio = np.concatenate(audio_chunks)
-            audio_i16 = (full_audio * 32767).astype(np.int16)
-            return audio_i16.tobytes()
+            full_audio = np.concatenate(chunks)
+            return (full_audio * 32767).astype(np.int16).tobytes()
 
         except Exception as e:
             print(f"[TTS Error: {e}]")
-            if config.DEBUG:
-                import traceback
-                traceback.print_exc()
             return b""
 
     def drain(self):
@@ -108,4 +88,4 @@ class GPUPiperTTS:
                 torch.cuda.empty_cache()
         except Exception:
             pass
-        print("[✓ Kokoro TTS closed]")
+        print("[✓ TTS closed]")

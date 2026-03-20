@@ -3,17 +3,15 @@ import os
 # ─── Audio ───
 SAMPLE_RATE    = 16000
 CHUNK_SIZE     = 512
-SILENCE_LIMIT  = 14  
+SILENCE_LIMIT  = 14
 VAD_THRESHOLD  = 0.65
-
-# Microphone — None = system default, or device index from test_mic.py
-MIC_DEVICE     = None
+MIC_DEVICE     = None  # None = system default, or device index
 
 # ─── TTS (Kokoro) ───
-TTS_SAMPLE_RATE = 24000         # Kokoro outputs 24kHz
+TTS_SAMPLE_RATE = 24000
 TTS_USE_CUDA    = True
-KOKORO_VOICE    = "af_heart"    # af_heart, af_bella, af_sarah, am_adam, am_michael
-KOKORO_SPEED    = 1.1           # Slight speedup for phone agent feel
+KOKORO_VOICE    = "af_heart"
+KOKORO_SPEED    = 1.1
 
 # ─── Whisper STT ───
 WHISPER_MODEL    = "small.en"
@@ -27,6 +25,10 @@ LLM_REPO_ID      = "Qwen/Qwen2.5-1.5B-Instruct-GGUF"
 LLM_FILENAME     = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
 LLM_MAX_TOKENS   = 150
 LLM_TEMPERATURE  = 0.1
+
+# ─── Chunking (latency optimization) ───
+FIRST_CHUNK_MIN_WORDS   = 3
+FIRST_CHUNK_FORCE_WORDS = 8
 
 # ─── Agent ───
 AGENT_NAME       = "Wise Voice Agent"
@@ -56,6 +58,7 @@ KNOWLEDGE BASE:
 
 REMEMBER: You are a phone agent for Wise money transfers ONLY. Refuse ALL off-topic questions politely."""
 
+# ─── Guardrails ───
 REFUSAL_PHRASES = [
     "i can't assist with that",
     "i cannot assist with that",
@@ -101,8 +104,10 @@ OFF_TOPIC_RESPONSE = (
     "I can only assist with Wise money transfer questions. "
     "Let me connect you with a human agent who may be able to help."
 )
-RECORD_CALLS = False
-DEBUG = True
 
-FIRST_CHUNK_MIN_WORDS   = 3    # Was 5 — too high, missed short clauses
-FIRST_CHUNK_FORCE_WORDS = 8    # Was 10 — force split sooner
+HALLUCINATION_PHRASES = [
+    "thank you", "thanks for watching",
+    "subscribe", "bye", "you",
+]
+
+DEBUG = True
